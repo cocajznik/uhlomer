@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Úhloměr">
+<title>Úhloměr – měření úhlu náběhu</title>
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #151a20; --panel2: #1e252e; --line: #2c3641;
+    --text: #eef2f6; --muted: #8e9bab; --accent: #4fb3ff; --ok: #3ddc84;
+    --warn: #ffc04d; --err: #ff6b6b; --hold: #c38bff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  button, input, select { font: inherit; color: inherit; }
+  #app { display: flex; flex-direction: column; gap: 12px; padding: 10px; max-width: 1200px; margin: 0 auto; }
+
+  /* ---------- Displej s úhlem ---------- */
+  .display {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--panel); border: 3px solid var(--panel); border-radius: 20px;
+    padding: 10px 14px 12px; text-align: center;
+    box-shadow: 0 8px 20px rgba(0,0,0,.45);
+  }
+  .display.intarget { border-color: var(--ok); }
+  .display.held { border-color: var(--hold); }
+  .topline { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--muted); }
+  .topline b { color: var(--text); font-weight: 600; }
+  .angle {
+    font-size: clamp(72px, 25vw, 170px); font-weight: 700; line-height: 1.02;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.03em; margin: 4px 0 2px;
+    white-space: nowrap;
+  }
+  .angle .deg { font-size: .45em; vertical-align: .9em; margin-left: .04em; color: var(--muted); }
+  .display.held .angle { color: var(--hold); }
+  .display.intarget .angle { color: var(--ok); }
+  .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stats b { color: var(--text); font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--panel2); color: var(--muted); }
+  .badge.ok { background: rgba(61,220,132,.18); color: var(--ok); }
+  .badge.mid { background: rgba(255,192,77,.18); color: var(--warn); }
+  .badge.bad { background: rgba(255,107,107,.18); color: var(--err); }
+  .badge.hold { background: rgba(195,139,255,.2); color: var(--hold); }
+  .sub { margin-top: 6px; font-size: 14px; color: var(--muted); min-height: 1.4em; }
+  .sub.warn { color: var(--warn); }
+  .targetline { margin-top: 4px; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .targetline[hidden] { display: none; }
+
+  /* ---------- Ovládání ---------- */
+  .controls { display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border-radius: 18px; padding: 12px; }
+  .card h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1 1 0; min-width: 0; }
+  button.big {
+    min-height: 60px; border: 0; border-radius: 16px; background: var(--panel2);
+    font-size: 18px; font-weight: 700; letter-spacing: .02em; padding: 8px 10px; cursor: pointer;
+    touch-action: manipulation;
+  }
+  button.big:active { transform: scale(.97); filter: brightness(1.25); }
+  button.primary { background: var(--accent); color: #04121f; }
+  button.zero { background: #2b4a66; }
+  button.save { background: #1f5f3d; }
+  button.holdbtn.on { background: var(--hold); color: #1a0d2b; }
+  button.danger { background: #5a2323; }
+  button:disabled { opacity: .4; }
+  button.small { min-height: 44px; border: 0; border-radius: 12px; background: var(--panel2); padding: 6px 14px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  input[type=text] {
+    width: 100%; min-height: 52px; border-radius: 14px; border: 1px solid var(--line);
+    background: var(--bg); padding: 10px 14px; font-size: 17px;
+  }
+  input[type=text]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .seg { display: flex; background: var(--bg); border-radius: 14px; padding: 4px; gap: 4px; }
+  .seg label { flex: 1 1 0; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg span {
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    min-height: 50px; border-radius: 11px; font-weight: 600; font-size: 15px; padding: 4px; cursor: pointer;
+  }
+  .seg input:checked + span { background: var(--accent); color: #04121f; }
+  .seg input:focus-visible + span { outline: 2px solid var(--text); }
+  .hint { font-size: 14px; color: var(--muted); margin: 8px 2px 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+  .rangewrap { display: flex; align-items: center; gap: 12px; }
+  input[type=range] { flex: 1; height: 44px; accent-color: var(--accent); }
+  .rangeval { min-width: 64px; text-align: right; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; }
+  .check input { width: 24px; height: 24px; accent-color: var(--accent); }
+  select { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 8px 10px; }
+  details > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸"; margin-right: 8px; color: var(--muted); transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+
+  .msg { margin: 10px 2px 0; font-size: 15px; white-space: pre-line; }
+  .msg:empty { display: none; }
+  .msg.err { color: var(--err); }
+  .msg.warn { color: var(--warn); }
+  .msg.ok { color: var(--ok); }
+
+  /* ---------- Seznam ---------- */
+  .listhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .listhead h2 { margin: 0; }
+  ol.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  ol.list li { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 12px; padding: 8px 10px; }
+  ol.list .idx { color: var(--muted); font-size: 13px; min-width: 2.2em; }
+  ol.list .val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4.4em; }
+  ol.list .meta { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+  ol.list .note { color: var(--text); font-size: 15px; overflow-wrap: anywhere; }
+  ol.list .del { min-height: 40px; min-width: 40px; border: 0; border-radius: 10px; background: var(--panel2); font-size: 18px; cursor: pointer; }
+  .empty { color: var(--muted); font-size: 15px; padding: 6px 2px; }
+
+  .status { font-size: 13px; color: var(--muted); display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+  .status b { color: var(--text); font-weight: 600; }
+
+  /* ---------- Kalibrace (překryv) ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.75); display: flex; align-items: flex-end; justify-content: center; padding: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .overlay[hidden] { display: none; }
+  .sheet { background: var(--panel); border-radius: 20px; width: 100%; max-width: 640px; max-height: 100%; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .sheet h2 { margin: 0; font-size: 20px; }
+  .calstep { background: var(--bg); border-radius: 14px; padding: 12px; font-size: 16px; }
+  .calstep.done { opacity: .55; }
+  .calstep.active { outline: 2px solid var(--accent); }
+  .calstep b.n { display: inline-block; width: 1.6em; height: 1.6em; line-height: 1.6em; border-radius: 50%; background: var(--panel2); text-align: center; margin-right: 6px; }
+  .callive { text-align: center; }
+  .calraw { font-size: 56px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+
+  .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60;
+    background: var(--panel2); border: 1px solid var(--line); padding: 12px 18px; border-radius: 14px; font-weight: 600; max-width: 90vw;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5); transition: opacity .25s; opacity: 0; pointer-events: none; text-align: center; }
+  .toast.show { opacity: 1; }
+  .toast.ok { border-color: var(--ok); } .toast.err { border-color: var(--err); } .toast.warn { border-color: var(--warn); }
+
+  /* ---------- Na šířku: dva sloupce ---------- */
+  @media (orientation: landscape) and (min-width: 560px) {
+    #app { flex-direction: row; align-items: flex-start; }
+    .display { flex: 1 1 52%; position: sticky; top: 10px; }
+    .controls { flex: 1 1 48%; max-height: calc(100vh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .angle { font-size: clamp(72px, 15vw, 190px); }
+  }
+  @media (orientation: landscape) and (max-height: 430px) {
+    .angle { font-size: clamp(64px, 13vw, 140px); }
+  }
+</style>
+</head>
+<body>
+<main id="app">
+  <!-- ===== Velký údaj ===== -->
+  <section class="display" id="display" aria-live="off">
+    <div class="topline">
+      <span>Režim: <b id="modeLabel">–</b></span>
+      <span id="refLabel">Absolutně</span>
+    </div>
+    <div class="angle"><span id="angle">–</span><span class="deg">°</span></div>
+    <div class="stats">
+      <span id="stab" class="badge">Neměří se</span>
+      <span>σ <b id="sigma">–</b>°</span>
+      <span>drift <b id="drift">–</b>°</span>
+      <span>okno <b id="winShow">–</b> s</span>
+    </div>
+    <div class="targetline" id="targetLine" hidden></div>
+    <div class="sub" id="subInfo"></div>
+  </section>
+
+  <section class="controls">
+    <!-- ===== Start ===== -->
+    <div class="card" id="startCard">
+      <button class="big primary" id="btnStart" style="width:100%">Spustit měření</button>
+      <p class="msg" id="msg"></p>
+    </div>
+
+    <!-- ===== Hlavní tlačítka ===== -->
+    <div class="card stack">
+      <div class="row">
+        <button class="big zero" id="btnZero">NULOVAT</button>
+        <button class="big" id="btnAbs">ABSOLUTNĚ</button>
+      </div>
+      <div class="row">
+        <button class="big holdbtn" id="btnHold">PODRŽET</button>
+        <button class="big save" id="btnSave">ULOŽIT</button>
+      </div>
+      <input type="text" id="note" placeholder="Poznámka k měření (např. úhel náběhu 5°)" autocomplete="off" enterkeyhint="done">
+    </div>
+
+    <!-- ===== Režim a vyhlazení ===== -->
+    <div class="card">
+      <h2>Měřicí hrana</h2>
+      <div class="seg" role="radiogroup" aria-label="Měřicí hrana">
+        <label><input type="radio" name="mode" value="long"><span>Delší hrana</span></label>
+        <label><input type="radio" name="mode" value="short"><span>Kratší hrana</span></label>
+        <label><input type="radio" name="mode" value="flat"><span>Naplocho</span></label>
+      </div>
+      <p class="hint" id="modeHint"></p>
+
+      <h2 style="margin-top:16px">Průměrování</h2>
+      <div class="rangewrap">
+        <input type="range" id="win" min="0.5" max="5" step="0.5" aria-label="Délka okna průměrování v sekundách">
+        <span class="rangeval" id="winVal">1,0 s</span>
+      </div>
+      <p class="hint">Delší okno = klidnější hodnota, ale pomalejší reakce. Ve fukaru doporučeno 2–3 s.</p>
+    </div>
+
+    <!-- ===== Kalibrace ===== -->
+    <div class="card">
+      <h2>Kalibrace</h2>
+      <div class="row">
+        <button class="big" id="btnCal">Kalibrovat (otočení o 180°)</button>
+      </div>
+      <p class="hint" id="calSummary"></p>
+    </div>
+
+    <!-- ===== Cíl a pípání ===== -->
+    <div class="card">
+      <details id="targetDetails">
+        <summary>Cílová hodnota a pípnutí</summary>
+        <div class="stack" style="margin-top:8px">
+          <div class="row">
+            <label class="field">Cíl [°]<input type="text" id="target" inputmode="decimal" placeholder="např. 5"></label>
+            <label class="field">Tolerance ± [°]<input type="text" id="tol" inputmode="decimal" placeholder="0,2"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="beepOn"> Pípnout při vstupu do tolerance</label>
+          <button class="small" id="btnBeepTest">Vyzkoušet zvuk</button>
+          <p class="hint">Na iPhonu musí být vypnutý tichý režim (přepínač / Action button), jinak Safari zvuk nepřehraje.</p>
+        </div>
+      </details>
+    </div>
+
+    <!-- ===== Seznam měření ===== -->
+    <div class="card">
+      <div class="listhead">
+        <h2>Měření (<span id="count">0</span>)</h2>
+        <div style="display:flex; gap:8px">
+          <button class="small" id="btnCsv">Export CSV</button>
+          <button class="small" id="btnClear" style="background:#5a2323">Smazat</button>
+        </div>
+      </div>
+      <ol class="list" id="list"></ol>
+    </div>
+
+    <!-- ===== Pokročilé ===== -->
+    <div class="card">
+      <details>
+        <summary>Pokročilé nastavení</summary>
+        <div class="stack" style="margin-top:8px">
+          <label class="field">Zdroj dat
+            <select id="source">
+              <option value="acc">Akcelerometr – gravitační vektor (doporučeno)</option>
+              <option value="ori">Orientace beta/gamma (fúze senzorů)</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="invert"> Obrátit znaménko úhlu (kladný směr)</label>
+        </div>
+      </details>
+    </div>
+
+    <!-- ===== Stav ===== -->
+    <div class="card status" id="status">
+      <span>Zdroj</span><b id="stSrc">–</b>
+      <span>Frekvence</span><b id="stRate">–</b>
+      <span>Znaménko</span><b id="stSign">–</b>
+      <span>Displej</span><b id="stWake">–</b>
+      <span>Úložiště</span><b id="stStore">–</b>
+    </div>
+  </section>
+</main>
+
+<!-- ===== Kalibrační průvodce ===== -->
+<div class="overlay" id="cal" hidden role="dialog" aria-modal="true" aria-labelledby="calTitle">
+  <div class="sheet">
+    <h2 id="calTitle">Kalibrace – <span id="calMode"></span></h2>
+    <div class="calstep" id="calS1"></div>
+    <div class="calstep" id="calS2"></div>
+    <div class="callive">
+      <div style="color:var(--muted); font-size:14px">Surová hodnota (bez kalibrace a nuly), průměr 3 s</div>
+      <div class="calraw" id="calRaw">–</div>
+      <span class="badge" id="calStab">–</span>
+    </div>
+    <p class="msg" id="calInfo"></p>
+    <div class="row">
+      <button class="big primary" id="calBtn">Zaznamenat polohu A</button>
+      <button class="big" id="calClose">Zavřít</button>
+    </div>
+    <button class="small" id="calReset">Vymazat kalibraci tohoto režimu</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= Pomocné funkce ================= */
+  const $ = (id) => document.getElementById(id);
+  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  const LS_DATA = 'uhlomer.v1.mereni';
+  const LS_SET = 'uhlomer.v1.nastaveni';
+  const MAX_WIN = 5;      // s – maximální délka okna
+  const CAL_WIN = 3;      // s – okno pro kalibraci
+  const DEMO = /[?&]demo\b/.test(location.search);
+
+  let storageOk = true;
+  function lsGet(key, def) {
+    try {
+      const v = localStorage.getItem(key);
+      return v ? JSON.parse(v) : def;
+    } catch (e) { storageOk = false; return def; }
+  }
+  function lsSet(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+      storageOk = true;
+      return true;
+    } catch (e) {
+      storageOk = false;
+      toast('Nelze uložit do paměti prohlížeče (soukromý režim nebo plné úložiště). Data exportujte do CSV.', 'err', 4000);
+      return false;
+    }
+  }
+
+  // Formát čísla v češtině: desetinná čárka, skutečné minus, bez „−0,0“.
+  function fmt(v, d) {
+    if (d === undefined) d = 1;
+    if (v === null || v === undefined || !isFinite(v)) return '–';
+    const s = Math.abs(v).toFixed(d);
+    const neg = v < 0 && Number(s) !== 0;
+    return (neg ? '−' : '') + s.replace('.', ',');
+  }
+  function fmtSigned(v, d) { const s = fmt(v, d); return (v > 0 && s !== fmt(0, d)) ? '+' + s : s; }
+  function parseNum(s) {
+    if (s === null || s === undefined) return NaN;
+    s = String(s).trim().replace(',', '.').replace('−', '-');
+    return s === '' ? NaN : Number(s);
+  }
+
+  let toastTimer = 0;
+  function toast(text, cls, ms) {
+    const t = $('toast');
+    t.textContent = text;
+    t.className = 'toast show ' + (cls || '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast ' + (cls || ''); }, ms || 1800);
+  }
+  function showMsg(text, cls) { const m = $('msg'); m.textContent = text; m.className = 'msg ' + (cls || ''); }
+
+  /* ================= Nastavení ================= */
+  const MODES = {
+    long: {
+      name: 'Delší hrana',
+      hint: 'Telefon stojí na delší boční hraně, displej svisle. Měří se sklon této hrany. Kladně = horní konec telefonu (u fotoaparátu) je výš.',
+      cal2: 'Otočte telefon o 180° kolem svislé osy (displej teď míří na druhou stranu) a postavte ho STEJNOU delší hranou na STEJNÉ místo.'
+    },
+    short: {
+      name: 'Kratší hrana',
+      hint: 'Telefon stojí na kratší (spodní) hraně, displej svisle. Měří se sklon spodní hrany. Kladně = pravý bok (při pohledu na displej) je výš.',
+      cal2: 'Otočte telefon o 180° kolem svislé osy (displej teď míří na druhou stranu) a postavte ho STEJNOU spodní hranou na STEJNÉ místo.'
+    },
+    flat: {
+      name: 'Naplocho',
+      hint: 'Telefon leží zády na ploše, displej nahoru, podélná osa ve směru měření (tětivy). Kladně = horní konec výš. Vystouplý fotoaparát telefon naklání – kalibrace to vyruší.',
+      cal2: 'Otočte telefon o 180° v rovině plochy (horní konec tam, kde byl dolní) a položte ho na STEJNÉ místo.'
+    }
+  };
+
+  const S = Object.assign({
+    mode: 'long', win: 1, source: 'acc', target: '', tol: '0,2', beep: false, invert: false
+  }, lsGet(LS_SET, {}));
+  S.offsets = Object.assign({ long: 0, short: 0, flat: 0 }, S.offsets || {});
+  S.calInfo = Object.assign({}, S.calInfo || {});
+  S.refs = Object.assign({ long: null, short: null, flat: null }, S.refs || {});
+  if (!MODES[S.mode]) S.mode = 'long';
+  S.win = Math.min(MAX_WIN, Math.max(0.5, Number(S.win) || 1));
+  function saveSettings() { lsSet(LS_SET, S); }
+
+  let measurements = lsGet(LS_DATA, []);
+  if (!Array.isArray(measurements)) measurements = [];
+  function saveMeasurements() { lsSet(LS_DATA, measurements); }
+
+  /* ================= Výpočet úhlu z gravitačního vektoru =================
+     u = vektor „nahoru“ v souřadnicích telefonu (konvence W3C: x doprava,
+     y k hornímu okraji, z ven z displeje). Úhel sklonu osy vůči vodorovné
+     rovině = atan2(složka osy, velikost zbylých dvou složek). To je stejné
+     jako asin(u_osa/|u|), ale numericky stabilní a bez singularit
+     (žádný gimbal lock u 90°, nezávislé na délce vektoru). */
+  function angleOf(u, mode) {
+    const x = u[0], y = u[1], z = u[2];
+    if (mode === 'short') return Math.atan2(x, Math.hypot(y, z)) * R2D;
+    return Math.atan2(y, Math.hypot(x, z)) * R2D;    // long, flat
+  }
+  function secondaryOf(u, mode) {
+    const x = u[0], y = u[1], z = u[2];
+    if (mode === 'flat') return Math.atan2(x, Math.hypot(y, z)) * R2D;   // příčný náklon
+    return Math.atan2(z, Math.hypot(x, y)) * R2D;                       // odklon displeje od svislice
+  }
+  // Kontrola, že telefon leží tak, jak říká zvolený režim.
+  function plausible(u, mode) {
+    const n = Math.hypot(u[0], u[1], u[2]) || 1;
+    if (mode === 'long') return Math.abs(u[0]) / n > 0.7;
+    if (mode === 'short') return Math.abs(u[1]) / n > 0.7;
+    return u[2] / n > 0.7;
+  }
+  // Vektor „nahoru“ z Eulerových úhlů DeviceOrientation (W3C, Z-X'-Y'').
+  function upFromOrientation(beta, gamma) {
+    const b = beta * D2R, g = gamma * D2R;
+    return [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)];
+  }
+
+  /* ================= Sběr dat ================= */
+  const buf = [];                 // { t, u:[x,y,z] }
+  let running = false;
+  let activeSrc = S.source;
+  let motionCount = 0, oriCount = 0, rateCounter = 0, rate = 0;
+  let lastOri = null;
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Safari na iOS historicky vrací accelerationIncludingGravity s opačným
+  // znaménkem než specifikace. Ověřujeme automaticky porovnáním s orientací.
+  const defaultSign = isIOS ? -1 : 1;
+  let accSign = null, signVotes = 0, signN = 0;
+
+  function pushSample(u) {
+    const t = performance.now();
+    buf.push({ t: t, u: u });
+    rateCounter++;
+    const limit = t - (MAX_WIN + 1) * 1000;
+    let i = 0;
+    while (i < buf.length && buf[i].t < limit) i++;
+    if (i > 0) buf.splice(0, i);
+  }
+
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x === null || a.y === null || a.z === null) return;
+    motionCount++;
+    const v = [a.x, a.y, a.z];
+    // Automatická detekce znaménka (hlasování proti orientaci)
+    if (accSign === null && lastOri && performance.now() - lastOri.t < 250) {
+      const up = upFromOrientation(lastOri.b, lastOri.g);
+      const n = Math.hypot(v[0], v[1], v[2]);
+      if (n > 5) {
+        const d = (v[0] * up[0] + v[1] * up[1] + v[2] * up[2]) / n;
+        if (Math.abs(d) > 0.6) {
+          signVotes += d > 0 ? 1 : -1; signN++;
+          if (signN >= 15) {
+            const s = signVotes >= 0 ? 1 : -1;
+            if (s !== defaultSign && activeSrc === 'acc') buf.length = 0; // dosavadní vzorky měly špatné znaménko
+            accSign = s;
+          }
+        }
+      }
+    }
+    if (activeSrc !== 'acc') return;
+    const s = accSign !== null ? accSign : defaultSign;
+    pushSample([s * v[0], s * v[1], s * v[2]]);
+  }
+
+  function onOrientation(e) {
+    if (e.beta === null || e.gamma === null || e.beta === undefined) return;
+    oriCount++;
+    lastOri = { b: e.beta, g: e.gamma, t: performance.now() };
+    if (activeSrc === 'ori') pushSample(upFromOrientation(e.beta, e.gamma));
+  }
+
+  // Ukázkový režim (?demo) pro vyzkoušení rozhraní na počítači.
+  function startDemo() {
+    const t0 = performance.now();
+    setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      const base = 4 + 2 * Math.sin(t / 6) * (Math.sin(t / 2.3) > 0 ? 1 : 0.2);
+      const a = (base + (Math.random() - 0.5) * 0.5) * D2R;
+      const z = 0.03 + (Math.random() - 0.5) * 0.004;
+      let u;
+      if (S.mode === 'short') u = [Math.sin(a), Math.cos(a), z];
+      else if (S.mode === 'flat') u = [0.01, Math.sin(a), Math.cos(a)];
+      else u = [Math.cos(a), Math.sin(a), z];
+      motionCount++;
+      accSign = 1;
+      pushSample(u);
+    }, 16);
+  }
+
+  /* ================= Statistika okna ================= */
+  // Okno končí v čase „end“ – u tlačítek je to okamžik doteku prstu,
+  // takže do hodnoty se nezapočítá otřes od stisku.
+  function stats(fn, winSec, end) {
+    if (end === undefined) end = performance.now();
+    const from = end - winSec * 1000;
+    const vals = [];
+    let tFirst = end;
+    for (let i = buf.length - 1; i >= 0; i--) {
+      const s = buf[i];
+      if (s.t > end) continue;
+      if (s.t < from) break;
+      vals.push(fn(s.u));
+      tFirst = s.t;
+    }
+    const n = vals.length;
+    if (n < 3) return null;
+    vals.reverse();
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += vals[i];
+    const mean = sum / n;
+    let ss = 0;
+    for (let i = 0; i < n; i++) ss += (vals[i] - mean) * (vals[i] - mean);
+    const sigma = Math.sqrt(ss / (n - 1));
+    const h = Math.floor(n / 2);
+    let a = 0, b = 0;
+    for (let i = 0; i < h; i++) { a += vals[i]; b += vals[n - 1 - i]; }
+    const drift = h ? (b - a) / h : 0;
+    const fill = Math.min(1, (end - tFirst) / (winSec * 1000));
+    return { mean: mean, sigma: sigma, se: sigma / Math.sqrt(n), drift: drift, n: n, fill: fill };
+  }
+
+  function live(end) {
+    const mode = S.mode;
+    const st = stats((u) => angleOf(u, mode), S.win, end);
+    if (!st) return null;
+    const inv = S.invert ? -1 : 1;
+    const off = S.offsets[mode] || 0;
+    const abs = inv * (st.mean - off);
+    const ref = S.refs[mode];
+    st.raw = st.mean; st.abs = abs; st.ref = ref;
+    st.val = ref === null || ref === undefined ? abs : abs - ref;
+    st.mode = mode; st.off = off; st.win = S.win;
+    return st;
+  }
+
+  function stability(st) {
+    if (!st) return ['Žádná data', 'bad'];
+    if (st.fill < 0.9) return ['Plní se okno…', 'mid'];
+    const d = Math.abs(st.drift);
+    if (d < 0.05 && st.se < 0.02) return ['Ustáleno', 'ok'];
+    if (d < 0.15 && st.se < 0.05) return ['Téměř ustáleno', 'mid'];
+    return ['Neustáleno', 'bad'];
+  }
+
+  let tTouch = -1e9;
+  document.addEventListener('pointerdown', () => { tTouch = performance.now(); }, true);
+  function tEnd() {
+    const now = performance.now();
+    return now - tTouch < 1500 ? tTouch - 30 : now;
+  }
+
+  /* ================= Povolení a start ================= */
+  async function start() {
+    if (running) return;
+    if (DEMO) {
+      running = true; activeSrc = 'acc'; startDemo(); afterStart();
+      showMsg('Ukázkový režim – data jsou simulovaná.', 'warn');
+      return;
+    }
+    if (!window.isSecureContext) {
+      showMsg('Stránka neběží přes HTTPS. iOS bez HTTPS senzory nezpřístupní – otevřete ji z adresy https://… (např. GitHub Pages).', 'err');
+      return;
+    }
+    if (typeof DeviceMotionEvent === 'undefined' && typeof DeviceOrientationEvent === 'undefined') {
+      showMsg('Tento prohlížeč pohybové senzory nepodporuje.', 'err');
+      return;
+    }
+    ensureAudio();
+
+    // Na iOS 13+ se musí o povolení požádat přímo v obsluze kliknutí.
+    // Obě žádosti spustíme synchronně (před prvním await).
+    const needM = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+    const needO = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+    const pM = needM ? DeviceMotionEvent.requestPermission().catch((e) => 'error:' + (e && e.message)) : Promise.resolve('granted');
+    const pO = needO ? DeviceOrientationEvent.requestPermission().catch((e) => 'error:' + (e && e.message)) : Promise.resolve('granted');
+    showMsg('Čekám na povolení…', '');
+    const res = await Promise.all([pM, pO]);
+    const okM = res[0] === 'granted', okO = res[1] === 'granted';
+
+    if (!okM && !okO) {
+      const err = String(res[0]).indexOf('error:') === 0 ? '\n(Technicky: ' + res[0].slice(6) + ')' : '';
+      showMsg('Přístup k pohybovým senzorům byl zamítnut.\n\n' +
+        'Jak to napravit: zavřete tuto kartu v Safari a otevřete stránku znovu, poté klepněte na „Spustit měření“ a zvolte „Povolit“. ' +
+        'Pokud se dotaz už neobjeví: Nastavení › Aplikace › Safari › Pokročilé › Data webových stránek – smažte data této stránky a zkuste to znovu.' + err, 'err');
+      return;
+    }
+
+    window.addEventListener('devicemotion', onMotion);
+    window.addEventListener('deviceorientation', onOrientation);
+    running = true;
+    activeSrc = S.source;
+    if (activeSrc === 'acc' && !okM) activeSrc = 'ori';
+    if (activeSrc === 'ori' && !okO) activeSrc = 'acc';
+    afterStart();
+    showMsg('', '');
+
+    // Kontrola, že data opravdu tečou
+    setTimeout(() => {
+      if (activeSrc === 'acc' && motionCount === 0 && oriCount > 0) {
+        activeSrc = 'ori'; buf.length = 0;
+        showMsg('Akcelerometr neposílá data – používám orientaci (beta/gamma).', 'warn');
+      } else if (activeSrc === 'ori' && oriCount === 0 && motionCount > 0) {
+        activeSrc = 'acc'; buf.length = 0;
+        showMsg('Orientace neposílá data – používám akcelerometr.', 'warn');
+      } else if (motionCount === 0 && oriCount === 0) {
+        showMsg('Senzory neposílají žádná data. Běží stránka na telefonu? Na počítači bez senzorů lze rozhraní vyzkoušet s adresou …/index.html?demo', 'err');
+      }
+    }, 2000);
+  }
+
+  function afterStart() {
+    $('btnStart').textContent = 'Měření běží';
+    $('btnStart').disabled = true;
+    requestWake();
+  }
+
+  /* ================= Wake Lock ================= */
+  let wakeLock = null, wakeText = 'neaktivní';
+  async function requestWake() {
+    if (!('wakeLock' in navigator)) {
+      wakeText = 'Wake Lock nepodporován – nastavte Nastavení › Displej a jas › Uzamknutí › Nikdy';
+      toast('Displej může zhasnout. Vypněte automatické zamykání v Nastavení › Displej a jas.', 'warn', 4500);
+      return;
+    }
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeText = 'nezhasne ✓ (Wake Lock)';
+      wakeLock.addEventListener('release', () => { wakeText = 'uvolněno – obnoví se po návratu'; });
+    } catch (e) {
+      wakeText = 'Wake Lock odmítnut (' + (e && e.name) + ') – vypněte automatické zamykání';
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && running) requestWake();
+  });
+
+  /* ================= Zvuk ================= */
+  let actx = null;
+  function ensureAudio() {
+    try {
+      if (!actx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) actx = new AC();
+      }
+      if (actx && actx.state === 'suspended') actx.resume();
+    } catch (e) { actx = null; }
+  }
+  function beep(freq, dur, delay) {
+    if (!actx) return;
+    const t = actx.currentTime + (delay || 0);
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine'; o.frequency.value = freq || 1400;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (dur || 0.12));
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + (dur || 0.12) + 0.03);
+  }
+  function beepTarget() { beep(1400, 0.1, 0); beep(1870, 0.14, 0.15); }
+
+  let inTarget = false;
+  function checkTarget(L) {
+    const t = parseNum(S.target), tol = Math.abs(parseNum(S.tol));
+    const line = $('targetLine');
+    if (!isFinite(t) || !isFinite(tol)) { line.hidden = true; setInTarget(false); return; }
+    line.hidden = false;
+    if (!L) { line.textContent = 'Cíl ' + fmt(t) + ' ± ' + fmt(tol, 2) + '°'; setInTarget(false); return; }
+    const diff = L.val - t;
+    line.textContent = 'Cíl ' + fmt(t) + ' ± ' + fmt(tol, 2) + '°   ·   Δ ' + fmtSigned(diff, 2) + '°';
+    const d = Math.abs(diff);
+    if (!inTarget && d <= tol) { setInTarget(true); if (S.beep) beepTarget(); }
+    else if (inTarget && d > tol * 1.25 + 0.02) setInTarget(false);   // hystereze proti „cvakání“
+  }
+  function setInTarget(v) { inTarget = v; $('display').classList.toggle('intarget', v && !held); }
+
+  /* ================= Podržet / nulovat / uložit ================= */
+  let held = false, heldData = null;
+
+  function toggleHold() {
+    if (!held) {
+      const L = live(tEnd());
+      if (!L) { toast('Zatím nejsou data', 'err'); return; }
+      heldData = L; held = true;
+    } else { held = false; heldData = null; }
+    $('btnHold').classList.toggle('on', held);
+    $('btnHold').textContent = held ? 'UVOLNIT' : 'PODRŽET';
+    $('display').classList.toggle('held', held);
+    render();
+  }
+
+  function zero() {
+    const L = live(tEnd());
+    if (!L) { toast('Zatím nejsou data', 'err'); return; }
+    if (held) toggleHold();
+    S.refs[S.mode] = L.abs;
+    saveSettings();
+    const st = stability(L);
+    if (st[1] === 'ok') toast('Vynulováno (reference ' + fmt(L.abs, 2) + '°)', 'ok');
+    else toast('Vynulováno, ale hodnota nebyla ustálená – zvažte opakování', 'warn', 3000);
+    render();
+  }
+
+  function absolute() {
+    S.refs[S.mode] = null;
+    saveSettings();
+    toast('Absolutní úhel vůči gravitaci', 'ok');
+    render();
+  }
+
+  function save() {
+    const D = held ? heldData : live(tEnd());
+    if (!D) { toast('Není co uložit – žádná data', 'err'); return; }
+    const m = {
+      time: Date.now(), val: D.val, abs: D.abs, sigma: D.sigma, se: D.se, drift: D.drift,
+      n: D.n, win: D.win, mode: D.mode, ref: D.ref === undefined ? null : D.ref, off: D.off,
+      inv: !!S.invert, held: !!held, stable: stability(D)[0], src: activeSrc,
+      note: $('note').value.trim()
+    };
+    measurements.push(m);
+    saveMeasurements();
+    renderList();
+    toast('Uloženo: ' + fmt(m.val) + '°', 'ok');
+  }
+
+  /* ================= Seznam a CSV ================= */
+  function renderList() {
+    const ol = $('list');
+    ol.textContent = '';
+    $('count').textContent = measurements.length;
+    $('btnCsv').disabled = $('btnClear').disabled = measurements.length === 0;
+    if (!measurements.length) {
+      const p = document.createElement('li');
+      p.className = 'empty'; p.textContent = 'Zatím žádná uložená měření.';
+      ol.appendChild(p);
+      return;
+    }
+    for (let i = measurements.length - 1; i >= 0; i--) {
+      const m = measurements[i];
+      const li = document.createElement('li');
+      const idx = document.createElement('span'); idx.className = 'idx'; idx.textContent = '#' + (i + 1);
+      const val = document.createElement('span'); val.className = 'val'; val.textContent = fmt(m.val) + '°';
+      const meta = document.createElement('div'); meta.className = 'meta';
+      const d = new Date(m.time);
+      const line1 = document.createElement('div');
+      line1.textContent = d.toLocaleTimeString('cs-CZ') + ' · σ ' + fmt(m.sigma, 2) + '° · ' +
+        (MODES[m.mode] ? MODES[m.mode].name : m.mode) + ' · ' + (m.ref === null ? 'abs.' : 'rel.') +
+        (m.held ? ' · podrženo' : '');
+      meta.appendChild(line1);
+      if (m.note) { const nt = document.createElement('div'); nt.className = 'note'; nt.textContent = m.note; meta.appendChild(nt); }
+      const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕';
+      del.setAttribute('aria-label', 'Smazat měření ' + (i + 1));
+      del.addEventListener('click', () => {
+        if (confirm('Smazat měření #' + (i + 1) + ' (' + fmt(m.val) + '°)?')) {
+          measurements.splice(i, 1); saveMeasurements(); renderList();
+        }
+      });
+      li.append(idx, val, meta, del);
+      ol.appendChild(li);
+    }
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function exportCSV() {
+    if (!measurements.length) return;
+    const num = (v, d) => (v === null || v === undefined || !isFinite(v)) ? '' : v.toFixed(d === undefined ? 2 : d).replace('.', ',');
+    const esc = (s) => { s = s === null || s === undefined ? '' : String(s); return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const head = ['č.', 'datum', 'čas', 'úhel [°]', 'absolutní úhel [°]', 'sm. odchylka σ [°]', 'nejistota průměru [°]',
+      'drift v okně [°]', 'počet vzorků', 'okno [s]', 'režim', 'vynulováno', 'reference nuly [°]', 'kalibrační offset [°]',
+      'obrácené znaménko', 'podrženo', 'stabilita', 'zdroj', 'poznámka'];
+    const lines = [head.map(esc).join(';')];
+    measurements.forEach((m, i) => {
+      const d = new Date(m.time);
+      const date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      const time = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      lines.push([i + 1, date, time, num(m.val), num(m.abs), num(m.sigma, 3), num(m.se, 4), num(m.drift, 3), m.n,
+        num(m.win, 1), MODES[m.mode] ? MODES[m.mode].name : m.mode, m.ref === null ? 'ne' : 'ano', num(m.ref, 3),
+        num(m.off, 3), m.inv ? 'ano' : 'ne', m.held ? 'ano' : 'ne', m.stable || '', m.src === 'ori' ? 'orientace' : 'akcelerometr',
+        m.note].map(esc).join(';'));
+    });
+    const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    const now = new Date();
+    const name = 'uhly-' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.csv';
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast('CSV připraveno: ' + name, 'ok', 2500);
+    } catch (e) {
+      toast('Export selhal: ' + (e && e.message), 'err', 4000);
+    }
+  }
+
+  function clearAll() {
+    if (!measurements.length) return;
+    if (!confirm('Opravdu smazat všech ' + measurements.length + ' měření? Tuto akci nelze vrátit. (Tip: nejdřív Export CSV.)')) return;
+    measurements = [];
+    saveMeasurements();
+    renderList();
+    toast('Seznam smazán', 'ok');
+  }
+
+  /* ================= Kalibrace ================= */
+  let cal = null;   // { step: 1|2|3, a1, a2, offset, surface }
+
+  function openCal() {
+    if (!running) { toast('Nejdřív klepněte na „Spustit měření“', 'warn', 2500); return; }
+    if (held) toggleHold();
+    cal = { step: 1 };
+    $('cal').hidden = false;
+    updateCalUI();
+  }
+  function closeCal() { cal = null; $('cal').hidden = true; updateCalSummary(); }
+
+  function updateCalUI() {
+    const m = MODES[S.mode];
+    $('calMode').textContent = m.name;
+    const s1 = $('calS1'), s2 = $('calS2');
+    s1.innerHTML = '<b class="n">1</b>';
+    s1.appendChild(document.createTextNode(
+      'Položte telefon v režimu „' + m.name + '“ na pevnou, co nejvodorovnější plochu (stůl, sklo, rovná deska). ' +
+      'Polohu si označte (tužkou, páskou), ať ho v kroku 2 přiložíte na stejné místo. Nedotýkejte se ho, počkejte na „Ustáleno“ a klepněte na tlačítko.' +
+      (cal.a1 !== undefined ? '  ✓ A = ' + fmt(cal.a1, 2) + '°' : '')));
+    s2.innerHTML = '<b class="n">2</b>';
+    s2.appendChild(document.createTextNode(m.cal2 + ' Počkejte na „Ustáleno“ a klepněte.' +
+      (cal.a2 !== undefined ? '  ✓ B = ' + fmt(cal.a2, 2) + '°' : '')));
+    s1.className = 'calstep' + (cal.step === 1 ? ' active' : ' done');
+    s2.className = 'calstep' + (cal.step === 2 ? ' active' : (cal.step > 2 ? ' done' : ''));
+    const btn = $('calBtn');
+    if (cal.step === 1) btn.textContent = 'Zaznamenat polohu A';
+    else if (cal.step === 2) btn.textContent = 'Zaznamenat polohu B';
+    else btn.textContent = 'Uložit kalibraci';
+    if (cal.step === 3) {
+      let txt = 'Výsledek: offset senzoru ' + fmtSigned(cal.offset, 3) + '°, skutečný sklon plochy ' + fmtSigned(cal.surface, 2) + '°.';
+      if (Math.abs(cal.offset) > 3) txt += '\nPozor: offset je neobvykle velký – zkontrolujte, že jste telefon otočili správně a přiložili stejnou hranou.';
+      if (Math.abs(cal.surface) > 10) txt += '\nPlocha je hodně skloněná; pro nejlepší výsledek kalibrujte na téměř vodorovné ploše.';
+      showCalInfo(txt, Math.abs(cal.offset) > 3 ? 'warn' : 'ok');
+    }
+  }
+  function showCalInfo(t, cls) { const el = $('calInfo'); el.textContent = t; el.className = 'msg ' + (cls || ''); }
+
+  function calStep() {
+    if (!cal) return;
+    if (cal.step === 3) {
+      S.offsets[S.mode] = cal.offset;
+      S.calInfo[S.mode] = { time: Date.now(), offset: cal.offset, surface: cal.surface };
+      const hadRef = S.refs[S.mode] !== null;
+      S.refs[S.mode] = null;
+      saveSettings();
+      closeCal();
+      toast('Kalibrace uložena' + (hadRef ? ' – nula byla zrušena, vynulujte znovu' : ''), 'ok', 3000);
+      return;
+    }
+    const st = stats((u) => angleOf(u, S.mode), CAL_WIN, tEnd());
+    if (!st || st.fill < 0.9) { showCalInfo('Málo dat – nechte telefon v klidu aspoň 3 s.', 'warn'); return; }
+    const stab = stability(st);
+    if (stab[1] === 'bad') showCalInfo('Hodnota nebyla ustálená (σ ' + fmt(st.sigma, 2) + '°). Zaznamenáno, ale zvažte opakování.', 'warn');
+    else showCalInfo('', '');
+    if (cal.step === 1) { cal.a1 = st.mean; cal.step = 2; }
+    else {
+      cal.a2 = st.mean;
+      cal.offset = (cal.a1 + cal.a2) / 2;     // A = θ + o, B = −θ + o
+      cal.surface = (cal.a1 - cal.a2) / 2;
+      cal.step = 3;
+    }
+    updateCalUI();
+  }
+
+  function updateCalLive() {
+    const st = stats((u) => angleOf(u, S.mode), CAL_WIN);
+    $('calRaw').textContent = st ? fmt(st.mean, 2) + '°' : '–';
+    const s = stability(st);
+    const b = $('calStab'); b.textContent = s[0]; b.className = 'badge ' + s[1];
+  }
+
+  function updateCalSummary() {
+    const ci = S.calInfo[S.mode];
+    $('calSummary').textContent = ci
+      ? 'Režim „' + MODES[S.mode].name + '“: offset ' + fmtSigned(ci.offset, 3) + '° (kalibrováno ' + new Date(ci.time).toLocaleString('cs-CZ') + ').'
+      : 'Režim „' + MODES[S.mode].name + '“ zatím není kalibrován. Pro relativní měření (po NULOVAT ve stejné poloze telefonu) kalibrace není nutná – offset se odečte sám.';
+  }
+
+  /* ================= Vykreslení ================= */
+  function render() {
+    $('modeLabel').textContent = MODES[S.mode].name;
+    $('winShow').textContent = fmt(S.win, 1);
+    const ref = S.refs[S.mode];
+    $('refLabel').textContent = ref === null ? 'Absolutně (vůči gravitaci)' : 'Relativně · nula ' + fmt(ref, 2) + '°';
+
+    if (!running) { $('stab').textContent = 'Neměří se'; return; }
+
+    const now = performance.now();
+    const stale = !buf.length || now - buf[buf.length - 1].t > 1000;
+    const L = stale ? null : live();
+    const D = held ? heldData : L;
+
+    $('angle').textContent = D ? fmt(D.val) : '–';
+    $('sigma').textContent = D ? fmt(D.sigma, 2) : '–';
+    $('drift').textContent = D ? fmt(D.drift, 2) : '–';
+    const s = held ? ['Podrženo', 'hold'] : stability(L);
+    const badge = $('stab'); badge.textContent = s[0]; badge.className = 'badge ' + s[1];
+
+    // Sekundární údaj a kontrola polohy
+    const sub = $('subInfo');
+    if (!stale) {
+      const last = buf[buf.length - 1].u;
+      const sec = stats((u) => secondaryOf(u, S.mode), 0.5);
+      const label = S.mode === 'flat' ? 'Příčný náklon' : 'Odklon displeje od svislice';
+      let txt = sec ? label + ': ' + fmt(sec.mean) + '°' : '';
+      const ok = plausible(last, S.mode);
+      if (!ok) txt = 'Telefon neleží v poloze „' + MODES[S.mode].name + '“ – zkontrolujte volbu měřicí hrany.';
+      sub.textContent = txt;
+      sub.className = 'sub' + (ok ? '' : ' warn');
+    } else {
+      sub.textContent = 'Čekám na data ze senzorů…';
+      sub.className = 'sub warn';
+    }
+
+    checkTarget(held ? null : L);
+    $('display').classList.toggle('intarget', inTarget && !held);
+    if (cal) updateCalLive();
+
+    $('stSrc').textContent = DEMO ? 'simulace (demo)' : (activeSrc === 'acc' ? 'akcelerometr (accelerationIncludingGravity)' : 'orientace (beta/gamma)');
+    $('stRate').textContent = rate ? rate + ' Hz' : '–';
+    $('stSign').textContent = activeSrc !== 'acc' ? 'nepoužito' : (accSign !== null ? 'ověřeno podle orientace ✓' : 'odhad (' + (isIOS ? 'iOS' : 'specifikace') + ')');
+    $('stWake').textContent = wakeText;
+    $('stStore').textContent = storageOk ? 'localStorage ✓' : 'nedostupné – exportujte CSV!';
+  }
+  setInterval(render, 100);
+  setInterval(() => { rate = rateCounter; rateCounter = 0; }, 1000);
+
+  /* ================= Ovládací prvky ================= */
+  function applyModeUI() {
+    document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === S.mode; });
+    $('modeHint').textContent = MODES[S.mode].hint;
+    updateCalSummary();
+  }
+  document.querySelectorAll('input[name=mode]').forEach((r) => {
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      S.mode = r.value; saveSettings();
+      if (held) toggleHold();
+      inTarget = false;
+      applyModeUI(); render();
+    });
+  });
+
+  $('win').value = S.win;
+  $('winVal').textContent = fmt(S.win, 1) + ' s';
+  $('win').addEventListener('input', () => {
+    S.win = Number($('win').value);
+    $('winVal').textContent = fmt(S.win, 1) + ' s';
+    saveSettings();
+  });
+
+  $('target').value = S.target; $('tol').value = S.tol; $('beepOn').checked = !!S.beep;
+  if (S.target !== '') $('targetDetails').open = true;
+  $('target').addEventListener('input', () => { S.target = $('target').value; inTarget = false; saveSettings(); });
+  $('tol').addEventListener('input', () => { S.tol = $('tol').value; inTarget = false; saveSettings(); });
+  $('beepOn').addEventListener('change', () => { S.beep = $('beepOn').checked; ensureAudio(); saveSettings(); });
+  $('btnBeepTest').addEventListener('click', () => { ensureAudio(); if (!actx) toast('Zvuk není podporován', 'err'); else beepTarget(); });
+
+  $('source').value = S.source;
+  $('source').addEventListener('change', () => {
+    S.source = $('source').value; saveSettings();
+    if (running && !DEMO) { activeSrc = S.source; buf.length = 0; if (held) toggleHold(); }
+  });
+  $('invert').checked = !!S.invert;
+  $('invert').addEventListener('change', () => {
+    S.invert = $('invert').checked;
+    S.refs = { long: null, short: null, flat: null };   // reference byla v jiném znaménku
+    saveSettings();
+    toast('Znaménko obráceno – nula zrušena', 'ok');
+  });
+
+  $('btnStart').addEventListener('click', start);
+  $('btnZero').addEventListener('click', zero);
+  $('btnAbs').addEventListener('click', absolute);
+  $('btnHold').addEventListener('click', toggleHold);
+  $('btnSave').addEventListener('click', save);
+  $('note').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('note').blur(); } });
+  $('btnCsv').addEventListener('click', exportCSV);
+  $('btnClear').addEventListener('click', clearAll);
+  $('btnCal').addEventListener('click', openCal);
+  $('calBtn').addEventListener('click', calStep);
+  $('calClose').addEventListener('click', closeCal);
+  $('calReset').addEventListener('click', () => {
+    if (!confirm('Vymazat kalibraci režimu „' + MODES[S.mode].name + '“?')) return;
+    S.offsets[S.mode] = 0; delete S.calInfo[S.mode]; S.refs[S.mode] = null;
+    saveSettings(); closeCal(); toast('Kalibrace vymazána', 'ok');
+  });
+
+  if (DEMO) showMsg('Ukázkový režim (?demo) – po spuštění se použijí simulovaná data.', 'warn');
+  else if (!window.isSecureContext) showMsg('Pozor: stránka neběží přes HTTPS – iOS senzory nepustí.', 'warn');
+
+  lsGet(LS_SET, null);   // ověří dostupnost úložiště
+  applyModeUI();
+  renderList();
+  render();
+})();
+</script>
+</body>
+</html>
